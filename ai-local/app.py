@@ -49,19 +49,30 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 def ask(case, topic):
-    payload = {"model": MODEL, "messages": [
-        {"role": "system", "content": SYSTEM},
-        {"role": "user", "content": CASES[case] + "\nTask: " + TOPICS[topic]}
-    ], "max_tokens": 500, "temperature": 0.2, "stream": False}
+    prompt = CASES[case] + "\nTask: " + TOPICS[topic]
+    if PROVIDER == "openai":
+        payload = {"model": MODEL, "instructions": SYSTEM, "input": prompt,
+                   "max_output_tokens": 800, "store": False}
+    else:
+        payload = {"model": MODEL, "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": prompt}
+        ], "max_tokens": 500, "temperature": 0.2, "stream": False}
     req = urllib.request.Request(ENDPOINT, data=json.dumps(payload).encode(),
         headers={"Authorization": "Bearer " + KEY, "Content-Type": "application/json",
                  "Accept": "application/json"}, method="POST")
-    with urllib.request.build_opener(NoRedirect()).open(req, timeout=45) as response:
+    with urllib.request.build_opener(NoRedirect()).open(req, timeout=60) as response:
         data = json.loads(response.read(1000000))
-    answer = data["choices"][0]["message"]["content"]
+    if PROVIDER == "openai":
+        answer = "\n".join(part.get("text", "") for item in data.get("output", [])
+                           if item.get("type") == "message" for part in item.get("content", [])
+                           if part.get("type") == "output_text")
+    else:
+        answer = data["choices"][0]["message"]["content"]
     if not isinstance(answer, str) or not answer.strip():
         raise ValueError("Empty response")
     return answer[:12000]
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -114,17 +125,25 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(502, {"error":"No compatible response. Check connection, endpoint, model and provider documentation."})
 
 def main():
-    global ENDPOINT, MODEL, KEY
+    global ENDPOINT, MODEL, KEY, PROVIDER
     print("NephroGuard AI — local research demo")
-    print("NVIDIA NIM defaults. Enter your replacement API key privately.")
-    ENDPOINT = os.environ.get("NEPHRO_API_URL") or "https://integrate.api.nvidia.com/v1/chat/completions"
-    parts = urllib.parse.urlsplit(ENDPOINT)
-    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
-        raise SystemExit("Use an HTTPS endpoint without credentials, query parameters or fragments.")
-    MODEL = os.environ.get("NEPHRO_MODEL") or "meta/llama-3.1-8b-instruct"
-    KEY = os.environ.get("NEPHRO_API_KEY") or getpass.getpass("Replacement NVIDIA API key (hidden): ").strip()
+    print("Choose provider; use only replacement keys, entered privately.")
+    choice = (os.environ.get("NEPHRO_PROVIDER") or input("Provider [1=OpenAI, 2=NVIDIA] (default 1): ").strip() or "1").lower()
+    if choice in ("1", "openai"):
+        PROVIDER = "openai"
+        ENDPOINT = "https://api.openai.com/v1/responses"
+        MODEL = os.environ.get("OPENAI_MODEL", "gpt-6-luna")
+        KEY = os.environ.get("OPENAI_API_KEY") or getpass.getpass("Replacement OpenAI API key (hidden): ").strip()
+    elif choice in ("2", "nvidia"):
+        PROVIDER = "nvidia"
+        ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
+        MODEL = os.environ.get("NVIDIA_MODEL", "meta/llama-3.1-8b-instruct")
+        KEY = os.environ.get("NVIDIA_API_KEY") or getpass.getpass("Replacement NVIDIA API key (hidden): ").strip()
+    else:
+        raise SystemExit("Select OpenAI or NVIDIA.")
     if not KEY or not MODEL:
         raise SystemExit("Key and model are required.")
+    print("Selected provider: " + PROVIDER + " | model: " + MODEL)
     server = HTTPServer(("127.0.0.1", PORT), Handler)
     print("Open " + ORIGIN + " in your browser. Ctrl+C stops the demo.")
     try:
