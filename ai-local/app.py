@@ -52,7 +52,7 @@ def ask(case, topic):
     payload = {"model": MODEL, "messages": [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": CASES[case] + "\nTask: " + TOPICS[topic]}
-    ], "max_tokens": 500}
+    ], "max_tokens": 500, "temperature": 0.2, "stream": False}
     req = urllib.request.Request(ENDPOINT, data=json.dumps(payload).encode(),
         headers={"Authorization": "Bearer " + KEY, "Content-Type": "application/json",
                  "Accept": "application/json"}, method="POST")
@@ -116,13 +116,13 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     global ENDPOINT, MODEL, KEY
     print("NephroGuard AI — local research demo")
-    print("Requires an OpenAI-compatible chat completions endpoint. Never paste a key in GitHub or chat.")
-    ENDPOINT = os.environ.get("NEPHRO_API_URL") or input("Full HTTPS chat completions endpoint: ").strip()
+    print("NVIDIA NIM defaults. Enter your replacement API key privately.")
+    ENDPOINT = os.environ.get("NEPHRO_API_URL") or "https://integrate.api.nvidia.com/v1/chat/completions"
     parts = urllib.parse.urlsplit(ENDPOINT)
     if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
         raise SystemExit("Use an HTTPS endpoint without credentials, query parameters or fragments.")
-    MODEL = os.environ.get("NEPHRO_MODEL") or input("Provider model ID: ").strip()
-    KEY = os.environ.get("NEPHRO_API_KEY") or getpass.getpass("API key (hidden): ").strip()
+    MODEL = os.environ.get("NEPHRO_MODEL") or "meta/llama-3.1-8b-instruct"
+    KEY = os.environ.get("NEPHRO_API_KEY") or getpass.getpass("Replacement NVIDIA API key (hidden): ").strip()
     if not KEY or not MODEL:
         raise SystemExit("Key and model are required.")
     server = HTTPServer(("127.0.0.1", PORT), Handler)
