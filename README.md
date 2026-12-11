@@ -14,6 +14,10 @@ GitHub Pages URL (once enabled): https://sidduvhosamani.github.io/NephroGuard-AI
 
 Alternatively, open `index.html` locally in a modern browser. No server, API key, account or installation is needed.
 
+## Optional live AI lab
+
+[Run the local AI-enabled research lab](ai-local/README.md) with Python and a privately supplied compatible API key. It sends only built-in fictional reports, and the external model output is unverified. Provider compatibility and live credentials have not yet been tested. GitHub Pages continues to host the original offline demo.
+
 ## Problem and current prototype
 
 Fragmented laboratory records and missed repeat testing can delay recognition and follow-up of kidney disease. The prototype organizes fictional eGFR and urine albumin-to-creatinine ratio (ACR) results, visualizes trends, highlights review thresholds and missing measurements, and exports fictional data as CSV. It cannot establish a diagnosis or exclude disease.
@@ -34,7 +38,7 @@ Fragmented laboratory records and missed repeat testing can delay recognition an
 
 ## Technology
 
-HTML, CSS and vanilla JavaScript; client-side rendering and synthetic sample records. No backend or external AI service.
+HTML, CSS and vanilla JavaScript; client-side rendering and synthetic sample records. The static demo has no backend or external AI service. The separate optional live AI lab uses a local Python gateway.
 
 ## References
 
