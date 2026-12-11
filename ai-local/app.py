@@ -6,6 +6,9 @@ import secrets
 import urllib.request
 import urllib.error
 import urllib.parse
+import webbrowser
+import threading
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 CASES = {
@@ -52,7 +55,7 @@ def ask(case, topic):
     prompt = CASES[case] + "\nTask: " + TOPICS[topic]
     if PROVIDER == "openai":
         payload = {"model": MODEL, "instructions": SYSTEM, "input": prompt,
-                   "max_output_tokens": 800, "store": False}
+                   "max_output_tokens": 1200, "reasoning": {"effort": "none"}, "store": False}
     else:
         payload = {"model": MODEL, "messages": [
             {"role": "system", "content": SYSTEM},
@@ -95,6 +98,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply_json(403, {"error":"Use the printed local address."})
         if self.path == "/":
             page = HTML.replace("__REPORTS__", json.dumps(CASES)).replace("__TOKEN__", json.dumps(TOKEN))
+            page = page.replace("Ready. No API request has been made.", "Provider: " + PROVIDER + " | No API request yet.").replace("Ready.'", "Provider: " + PROVIDER + ". Ready.'")
+            if PROVIDER == "offline":
+                page = page.replace("Run live AI analysis", "Offline mode - live AI disabled").replace("id=\"run\"", "id=\"run\" disabled")
             return self.reply(200, page.encode(), "text/html; charset=utf-8")
         if self.path == "/offline":
             from pathlib import Path
@@ -116,36 +122,70 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
         except (ValueError, TypeError, KeyError):
             return self.reply_json(400, {"error":"Select a built-in fictional case and task."})
+        if PROVIDER == "offline":
+            return self.reply_json(503, {"error":"Offline mode. Restart and select an API provider to use live analysis."})
         try:
             self.reply_json(200, {"answer": ask(obj["case"], obj["topic"])})
         except urllib.error.HTTPError as e:
-            messages = {401:"API credentials rejected.",403:"Provider denied access.",404:"Check the endpoint and model.",429:"Provider quota or rate limit reached.",400:"Provider rejected request; check model and API format."}
+            messages = {401:"HTTP 401: API key rejected or revoked. Use a replacement key.",403:"HTTP 403: Provider denied access. Check grant permissions.",404:"HTTP 404: Model or endpoint unavailable for this key.",429:"HTTP 429: Provider quota or rate limit reached. Check grant credits.",400:"HTTP 400: Provider rejected request; verify model and API format.",402:"HTTP 402: Provider requires credits or payment."}
             self.reply_json(502, {"error": messages.get(e.code, "Provider HTTP error " + str(e.code))})
         except (OSError, ValueError, TypeError, KeyError, IndexError):
             self.reply_json(502, {"error":"No compatible response. Check connection, endpoint, model and provider documentation."})
 
+def load_local_env():
+    # Read only known settings; never execute .env as code.
+    path = Path(__file__).resolve().parent.parent / ".env"
+    if not path.is_file():
+        return
+    allowed = {"OPENAI_API_KEY", "NVIDIA_API_KEY", "OPENAI_MODEL", "NVIDIA_MODEL", "NEPHRO_PROVIDER"}
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        name, sep, value = line.strip().partition("=")
+        if sep and name.strip() in allowed:
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                value = value[1:-1]
+            os.environ.setdefault(name.strip(), value)
+
 def main():
-    global ENDPOINT, MODEL, KEY, PROVIDER
-    print("NephroGuard AI — local research demo")
-    print("Choose provider; use only replacement keys, entered privately.")
-    choice = (os.environ.get("NEPHRO_PROVIDER") or input("Provider [1=OpenAI, 2=NVIDIA] (default 1): ").strip() or "1").lower()
+    global ENDPOINT, MODEL, KEY, PROVIDER, PORT, ORIGIN
+    load_local_env()
+    print("NephroGuard AI | Local research demo")
+    print("1 - OpenAI GPT-6 Luna")
+    print("2 - NVIDIA NIM")
+    print("3 - Offline demonstration (no key or internet required)")
+    choice = (os.environ.get("NEPHRO_PROVIDER") or input("Choose 1, 2, or 3 [default 3]: ").strip() or "3").lower()
     if choice in ("1", "openai"):
         PROVIDER = "openai"
         ENDPOINT = "https://api.openai.com/v1/responses"
         MODEL = os.environ.get("OPENAI_MODEL", "gpt-6-luna")
-        KEY = os.environ.get("OPENAI_API_KEY") or getpass.getpass("Replacement OpenAI API key (hidden): ").strip()
+        KEY = os.environ.get("OPENAI_API_KEY") or getpass.getpass("Replacement OpenAI key (hidden; Enter for offline): ").strip()
     elif choice in ("2", "nvidia"):
         PROVIDER = "nvidia"
         ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
         MODEL = os.environ.get("NVIDIA_MODEL", "meta/llama-3.1-8b-instruct")
-        KEY = os.environ.get("NVIDIA_API_KEY") or getpass.getpass("Replacement NVIDIA API key (hidden): ").strip()
+        KEY = os.environ.get("NVIDIA_API_KEY") or getpass.getpass("Replacement NVIDIA key (hidden; Enter for offline): ").strip()
+    elif choice in ("3", "offline"):
+        PROVIDER, KEY, MODEL, ENDPOINT = "offline", "", "", ""
     else:
-        raise SystemExit("Select OpenAI or NVIDIA.")
-    if not KEY or not MODEL:
-        raise SystemExit("Key and model are required.")
-    print("Selected provider: " + PROVIDER + " | model: " + MODEL)
-    server = HTTPServer(("127.0.0.1", PORT), Handler)
-    print("Open " + ORIGIN + " in your browser. Ctrl+C stops the demo.")
+        raise SystemExit("Invalid selection. Restart and choose 1, 2 or 3.")
+    if not KEY:
+        PROVIDER = "offline"
+    server = None
+    for candidate in range(8765, 8776):
+        try:
+            server = HTTPServer(("127.0.0.1", candidate), Handler)
+            PORT = candidate
+            break
+        except OSError:
+            continue
+    if server is None:
+        raise SystemExit("Cannot bind a local port. Close other running demo instances and try again.")
+    ORIGIN = "http://127.0.0.1:" + str(PORT)
+    url = ORIGIN + ("/offline" if PROVIDER == "offline" else "/")
+    print("Provider: " + PROVIDER)
+    print("Open " + url + " in Chrome if the browser does not open automatically.")
+    print("Keep this window open. Ctrl+C stops the demo.")
+    threading.Timer(0.7, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
